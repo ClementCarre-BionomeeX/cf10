@@ -1,0 +1,183 @@
+\documentclass[aspectratio=169]{beamer}
+
+% ---------- Packages ----------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{mathtools}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,fit}
+
+% ---------- Title ----------
+\title{Residual vs Classical Neural Networks:\\A Tiny ``+'' with Big Consequences}
+\author{}
+\date{\today}
+
+% ---------- TikZ styles ----------
+\tikzset{
+  >=Latex,
+  layer/.style={draw, rounded corners=2pt, minimum width=1.35cm, minimum height=1.7cm, line width=0.8pt},
+  plus/.style={draw, circle, inner sep=0pt, minimum size=6mm, thick},
+  flow/.style={-Latex, line width=0.9pt},
+  skip/.style={-Latex, line width=0.9pt},
+}
+
+\begin{document}
+
+% ========== Title ==========
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ========== Plain NN ==========
+\begin{frame}{Classical (Plain) Neural Network}
+\centering
+\begin{tikzpicture}[node distance=1.8cm and 1.6cm]
+  \node (x0) {$X_0$};
+  \node[layer, right=of x0] (l1) {$L_1$};
+  \node[layer, right=of l1] (l2) {$L_2$};
+  \node (dots) [right=of l2] {$\cdots$};
+  \node[layer, right=of dots] (ln) {$L_n$};
+  \node[right=of ln] (xn) {$X_n$};
+
+  \draw[flow] (x0) -- (l1);
+  \draw[flow] (l1) -- (l2);
+  \draw[flow] (l2) -- (dots);
+  \draw[flow] (dots) -- (ln);
+  \draw[flow] (ln) -- (xn);
+\end{tikzpicture}
+
+\vspace{0.6em}
+\begin{align*}
+X_{k+1} &= T_{k+1}(X_k),\\
+X_n &= (T_n \circ T_{n-1} \circ \cdots \circ T_1)(X_0).
+\end{align*}
+\small Gradients chain as \(\displaystyle \frac{\partial X_n}{\partial X_0}=\prod_{k=1}^{n} J_{T_k}(X_{k-1})\).
+\end{frame}
+
+% ========== Residual NN diagram ==========
+\begin{frame}{Residual Neural Network}
+\centering
+\begin{tikzpicture}[node distance=1.8cm and 1.6cm]
+  % nodes
+  \node (x0) {$X_0$};
+  \node[layer, right=of x0] (f1) {$F_1$};
+  \node[plus, right=of f1] (p1) {};
+  \node[layer, right=of p1] (f2) {$F_2$};
+  \node[plus, right=of f2] (p2) {};
+  \node (dots) [right=of p2] {$\cdots$};
+  \node[layer, right=of dots] (fn) {$F_n$};
+  \node[plus, right=of fn] (pn) {};
+  \node[right=of pn] (xn) {$X_n$};
+
+  % main flow
+  \draw[flow] (x0) -- (f1);
+  \draw[flow] (f1) -- (p1);
+  \draw[flow] (p1) -- node[above] {$X_1$} (f2);
+  \draw[flow] (f2) -- (p2);
+  \draw[flow] (p2) -- node[above] {$X_2$} (dots);
+  \draw[flow] (dots) -- (fn);
+  \draw[flow] (fn) -- (pn);
+  \draw[flow] (pn) -- node[above] {$X_n$} (xn);
+
+  % skips
+  \draw[skip] (x0) |- (p1);
+  \draw[skip] (p1) |- (p2);
+  \draw[skip] (p2) |- (pn);
+\end{tikzpicture}
+
+\vspace{0.6em}
+\[
+  X_{k+1} = X_k + F_{k+1}(X_k)
+\]
+\small Often with LayerNorm/BatchNorm around sublayers.
+\end{frame}
+
+% ========== 2-layer expansion ==========
+\begin{frame}{Two-Layer Residual: Exact vs Linearized}
+\small
+\begin{align*}
+X_1 &= X_0 + T_1(X_0),\\
+X_2 &= X_1 + T_2(X_1)
+    = X_0 + T_1(X_0) + T_2\!\big(X_0 + T_1(X_0)\big).
+\end{align*}
+\medskip
+\textbf{First-order linearization around \(X_0\):}
+\[
+T_2(X_0 + \Delta) \approx T_2(X_0) + J_{2}\,\Delta,
+\quad \Delta := T_1(X_0),
+\]
+\[
+\boxed{X_2 \approx X_0 + T_1(X_0) + T_2(X_0) + J_{2}\,T_1(X_0).}
+\]
+\end{frame}
+
+% ========== 3-layer interaction picture ==========
+\begin{frame}{Three-Layer Residual: Interaction Structure}
+\small
+\begin{align*}
+X_3 &= X_2 + T_3(X_2)\\
+&\approx X_0 + \underbrace{T_1(X_0) + T_2(X_0) + T_3(X_0)}_{\text{solo terms}}\\
+&\quad + \underbrace{J_2 T_1(X_0) + J_3 T_1(X_0) + J_3 T_2(X_0)}_{\text{pairwise}}\\
+&\quad + \underbrace{J_3 J_2 T_1(X_0)}_{\text{triple}}.
+\end{align*}
+\end{frame}
+
+% ========== n-layer formula ==========
+\begin{frame}{General \(n\)-Layer Residual Stack (First-Order)}
+\small
+Let \(J_k := J_{T_k}(X_0)\) and \(\Delta_k := X_k - X_0\).
+\begin{align*}
+\Delta_{k+1} &\approx (I + J_{k+1})\,\Delta_k + T_{k+1}(X_0), \qquad \Delta_0 = 0.\\[4pt]
+\Rightarrow\quad
+X_n &\approx X_0 + \sum_{m=1}^{n} \left(\prod_{i=m+1}^{n} (I + J_i)\right) T_m(X_0).
+\end{align*}
+\medskip
+\textbf{Ordered-interaction view:}
+\[
+X_n \approx X_0
++ \sum_{m_1} T_{m_1}
++ \sum_{m_1<m_2} J_{m_2} T_{m_1}
++ \sum_{m_1<m_2<m_3} J_{m_3}J_{m_2}T_{m_1} + \cdots
+\]
+(all \(T\)s and \(J\)s evaluated at \(X_0\)).
+\end{frame}
+
+% ========== When accurate ==========
+\begin{frame}{When is the Linearization Accurate?}
+\small
+\begin{itemize}
+  \item \textbf{Residual scaling} (\(\alpha<1\)); last-layer weights/BN scales initialized to \(0\) (start near identity).
+  \item \textbf{Activations} with bounded derivatives (ReLU, GELU/SiLU, tanh).
+  \item \textbf{Normalization} (BatchNorm/LayerNorm) keeps pre-activation variance near \(1\).
+  \item \textbf{ReLU in one region}: piecewise-linear nets behave affine if gates don’t flip.
+\end{itemize}
+\end{frame}
+
+% ========== Transformers ==========
+\begin{frame}{Transformers: Residual as Context Bus}
+\small
+\[
+x \;\to\; x + \mathrm{SelfAttention}(x)
+\;\to\; x + \mathrm{SelfAttention}(x) + \mathrm{FFN}\!\big(x + \mathrm{SelfAttention}(x)\big).
+\]
+\begin{itemize}
+  \item The skip connection preserves token identity while \emph{adding} global context.
+  \item Deep stacks accumulate long-range information without erasing local features.
+  \item Training stability: products of \((I+J)\) instead of \(\prod J\).
+\end{itemize}
+\end{frame}
+
+% ========== Takeaways ==========
+\begin{frame}{Key Takeaways}
+\small
+\begin{itemize}
+  \item Plain nets = pure composition; residual nets = identity path \(+\) learnable corrections.
+  \item Output organizes like a Taylor-series in Jacobian products (``polynomial-like'' structure).
+  \item Small Jacobians \(\Rightarrow\) stable gradients, accurate linearization, very deep models.
+  \item The tiny ``+'' is the backbone of modern deep learning (ResNets, Transformers, diffusion).
+\end{itemize}
+\end{frame}
+
+\end{document}
